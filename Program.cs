@@ -1,5 +1,7 @@
 using ItHelpDesk.Application.Interfaces;
 using ItHelpDesk.Application.Interfaces;
+using ItHelpDesk.Application.Interfaces.Tickets;
+using ItHelpDesk.Application.Services.Tickets;
 using ItHelpDesk.Application.Interfaces.Email;
 using ItHelpDesk.Application.Services;
 using ItHelpDesk.Infrastructure.Data;
@@ -9,8 +11,25 @@ using Microsoft.IdentityModel.Tokens;
 using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
+
 builder.Services.AddScoped<IAuthService, AuthService>(); // Register the AuthService for dependency injection
 builder.Services.AddScoped<IEmailService, EmailService>();//Sending Emails 
+builder.Services.AddScoped<ITicketService, TicketService>();//ticket service 
+builder.Services.AddScoped<ICategoryService, CategoryService>();//category servicee 
+builder.Services.AddScoped<IPriorityService, PriorityService>();//priority servcie 
+
+
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("AllowReactApp", policy =>
+    {
+        policy.WithOrigins("http://localhost:5173")
+              .AllowAnyHeader()
+              .AllowAnyMethod();
+    });
+});
+
+
 
 
 //Register the database connection
@@ -52,6 +71,7 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
+app.UseCors("AllowReactApp");
 
 
 //Configure the request pipeline 
