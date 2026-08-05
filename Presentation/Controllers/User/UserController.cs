@@ -18,7 +18,7 @@ namespace ItHelpDesk.Presentation.Controllers
             _context = context;
         }
 
-        
+        // get /api/User/agents
         [HttpGet("agents")]
         public async Task<IActionResult> GetAgents()
         {

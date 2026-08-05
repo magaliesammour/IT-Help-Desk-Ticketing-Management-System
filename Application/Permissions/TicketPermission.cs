@@ -10,7 +10,7 @@ namespace ItHelpDesk.Application.Permissions
         private const int Admin = 4;
 
         // Only Employees create tickets on behalf of customers.
-        // Admin can also create (superuser). IT Agent and Manager cannot.
+        // Admin can also create . IT Agent and Manager cannot.
         public static bool CanCreate(int roleId)
             => roleId == Employee || roleId == Admin;
 
@@ -37,7 +37,7 @@ namespace ItHelpDesk.Application.Permissions
             => roleId == ItAgent || roleId == Manager || roleId == Admin;
 
         public static bool CanChangePriority(int roleId)
-            => roleId == ItAgent || roleId == Manager || roleId == Admin;
+            => roleId == ItAgent || roleId == Manager  || roleId == Admin;
 
         // Manager/Admin can assign a ticket to any agent.
         public static bool CanAssignToAnyone(int roleId)
@@ -51,10 +51,10 @@ namespace ItHelpDesk.Application.Permissions
         public static bool CanDelete(int roleId)
             => roleId == Admin;
 
-        // Manager cannot delete, cannot create — view + assign + comment only.
+        // Manager cannot delete, cannot create:  view + assign + comment only.
         // Comment visibility: private comments are only visible to the
         // ticket's owner (Employee who created it) and the currently
-        // assigned IT Agent. Everyone else only sees Public comments.
+        // assigned IT Agent.
         public static bool CanViewPrivateComments(int roleId, int currentUserId, Ticket ticket, int? assignedUserId)
         {
             if (roleId == Admin) return true;

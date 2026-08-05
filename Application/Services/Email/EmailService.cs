@@ -6,6 +6,7 @@ using System.Net.Mail;
 
 namespace ItHelpDesk.Application.Services
 {
+  
     public class EmailService : IEmailService
     {
         private readonly IConfiguration _configuration;
@@ -15,6 +16,7 @@ namespace ItHelpDesk.Application.Services
             _configuration = configuration;
         }
 
+        // Sends a single HTML email to one recipient.
         public async Task SendEmailAsync(string toEmail, string subject, string body)
         {
             var senderEmail = _configuration["EmailSettings:SenderEmail"]!;
@@ -23,9 +25,11 @@ namespace ItHelpDesk.Application.Services
             var smtpServer = _configuration["EmailSettings:SmtpServer"]!;
             var smtpPort = int.Parse(_configuration["EmailSettings:SmtpPort"]!);
 
+            // "using" here ensures the SMTP connection is properly closed/disposed
             using var smtpClient = new SmtpClient(smtpServer)
             {
                 Port = smtpPort,
+              
                 Credentials = new NetworkCredential(senderEmail, appPassword),
                 EnableSsl = true
             };
@@ -35,6 +39,8 @@ namespace ItHelpDesk.Application.Services
                 From = new MailAddress(senderEmail, senderName),
                 Subject = subject,
                 Body = body,
+                // Every email sent through this app is HTML-formatted
+                // rather than plain text.
                 IsBodyHtml = true
             };
 

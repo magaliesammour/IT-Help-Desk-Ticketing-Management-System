@@ -1,6 +1,7 @@
-﻿using ItHelpDesk.Domain.Entities.Authorization;
-using Microsoft.EntityFrameworkCore;
+﻿using ItHelpDesk.Domain.Entities;
+using ItHelpDesk.Domain.Entities.Authorization;
 using ItHelpDesk.Domain.Entities.Tickets;
+using Microsoft.EntityFrameworkCore;
 
 namespace ItHelpDesk.Infrastructure.Data
 {
@@ -27,6 +28,12 @@ namespace ItHelpDesk.Infrastructure.Data
         public DbSet<FileEntity> Files { get; set; }
         public DbSet<TicketAttachment> TicketAttachments { get; set; }
         public DbSet<TicketAttachmentFile> TicketAttachmentFiles { get; set; }
+
+        //Audit log table 
+        public DbSet<AuditLog> AuditLogs { get; set; }
+
+        // Assets QR Code 
+        public DbSet<Asset> Assets { get; set; }
 
 
 
@@ -57,6 +64,7 @@ namespace ItHelpDesk.Infrastructure.Data
                 new Priority { Id = 3, PriorityDescription = "High" },
                 new Priority { Id = 4, PriorityDescription = "Critical" }
             );
+
 
             //Ticket system composite keys 
             //These tables track history (multiple rows per ticket over time),

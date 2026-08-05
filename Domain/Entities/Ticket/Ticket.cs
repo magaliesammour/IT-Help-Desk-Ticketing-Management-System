@@ -19,5 +19,6 @@
         public ICollection<TicketUser> AssignmentHistory { get; set; } = new List<TicketUser>();
         public ICollection<TicketComment> Comments { get; set; } = new List<TicketComment>();
         public ICollection<TicketAttachment> Attachments { get; set; } = new List<TicketAttachment>();
+        public int? AssetId { get; set; }
     }
 }

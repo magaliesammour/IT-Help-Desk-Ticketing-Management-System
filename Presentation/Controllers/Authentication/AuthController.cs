@@ -49,7 +49,6 @@ namespace ItHelpDesk.Presentation.Controllers.Authentication
         }
 
 
-
         //Post: /api/auth/verify-email
         [HttpPost("verify-email")]
         public async Task<IActionResult> VerifyEmail([FromBody] VerifyEmailRequestDto request)
@@ -57,7 +56,7 @@ namespace ItHelpDesk.Presentation.Controllers.Authentication
             try
             {
                 var result = await _authService.VerifyEmailAsync(request);
-                return Ok(result);
+                return Ok(new { message = result });
             }
             catch (InvalidOperationException ex)
             {

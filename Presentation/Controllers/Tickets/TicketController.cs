@@ -34,7 +34,7 @@ namespace ItHelpDesk.Presentation.Controllers
                 var roleName = User.FindFirstValue(ClaimTypes.Role)
                     ?? throw new UnauthorizedAccessException();
 
-               
+
                 return roleName switch
                 {
                     "Employee" => 1,
@@ -46,7 +46,7 @@ namespace ItHelpDesk.Presentation.Controllers
             }
         }
 
-        
+
         [HttpGet]
         public async Task<IActionResult> GetTickets([FromQuery] TicketFilterDto filter)
         {
@@ -54,7 +54,7 @@ namespace ItHelpDesk.Presentation.Controllers
             return Ok(tickets);
         }
 
-       
+
         [HttpGet("{id}")]
         public async Task<IActionResult> GetTicketById(int id)
         {
@@ -86,7 +86,7 @@ namespace ItHelpDesk.Presentation.Controllers
         {
             var success = await _ticketService.UpdateTicketAsync(id, dto, CurrentUserId, CurrentRoleId);
             if (!success)
-                return Forbid(); 
+                return Forbid();
 
             return NoContent();
         }
@@ -95,7 +95,7 @@ namespace ItHelpDesk.Presentation.Controllers
         [HttpPut("{id}/status")]
         public async Task<IActionResult> ChangeStatus(int id, [FromBody] ChangeStatusDto dto)
         {
-            var success = await _ticketService.ChangeStatusAsync(id, dto, CurrentRoleId);
+            var success = await _ticketService.ChangeStatusAsync(id, dto, CurrentUserId, CurrentRoleId);
             if (!success)
                 return Forbid();
 
@@ -108,7 +108,7 @@ namespace ItHelpDesk.Presentation.Controllers
         [HttpPut("{id}/priority")]
         public async Task<IActionResult> ChangePriority(int id, [FromBody] ChangePriorityDto dto)
         {
-            var success = await _ticketService.ChangePriorityAsync(id, dto, CurrentRoleId);
+            var success = await _ticketService.ChangePriorityAsync(id, dto, CurrentUserId, CurrentRoleId);
             if (!success)
                 return Forbid();
 
@@ -130,7 +130,63 @@ namespace ItHelpDesk.Presentation.Controllers
         [HttpDelete("{id}")]
         public async Task<IActionResult> DeleteTicket(int id)
         {
-            var success = await _ticketService.DeleteTicketAsync(id, CurrentRoleId);
+            var success = await _ticketService.DeleteTicketAsync(id, CurrentUserId, CurrentRoleId);
+            if (!success)
+                return Forbid();
+
+            return NoContent();
+        }
+
+        // get /api/Ticket/my-dashboard
+        [HttpGet("my-dashboard")]
+        public async Task<IActionResult> GetMyDashboard()
+        {
+            var dashboard = await _ticketService.GetEmployeeDashboardAsync(CurrentUserId);
+            return Ok(dashboard);
+        }
+
+        // get /api/Ticket/agent-dashboard
+        [HttpGet("agent-dashboard")]
+        public async Task<IActionResult> GetAgentDashboard()
+        {
+            var dashboard = await _ticketService.GetItAgentDashboardAsync(CurrentUserId);
+            return Ok(dashboard);
+        }
+
+        // get /api/Ticket/manager-dashboard
+        [HttpGet("manager-dashboard")]
+        public async Task<IActionResult> GetManagerDashboard()
+        {
+            var dashboard = await _ticketService.GetManagerDashboardAsync();
+            return Ok(dashboard);
+        }
+
+        // post /api/Ticket/5/comments
+        [HttpPost("{id}/comments")]
+        public async Task<IActionResult> AddComment(int id, [FromBody] AddCommentDto dto)
+        {
+            var success = await _ticketService.AddCommentAsync(id, dto, CurrentUserId, CurrentRoleId);
+            if (!success)
+                return BadRequest(new { message = "Could not add comment." });
+
+            return NoContent();
+        }
+
+        [HttpGet("{id}/history")]
+        public async Task<IActionResult> GetTicketHistory(int id)
+        {
+            var history = await _ticketService.GetTicketHistoryAsync(id, CurrentUserId, CurrentRoleId);
+            if (history == null)
+                return Forbid();
+
+            return Ok(history);
+        }
+
+        // put /api/Ticket/5/unassign
+        [HttpPut("{id}/unassign")]
+        public async Task<IActionResult> UnassignTicket(int id)
+        {
+            var success = await _ticketService.UnassignTicketAsync(id, CurrentUserId, CurrentRoleId);
             if (!success)
                 return Forbid();
 

@@ -12,12 +12,14 @@ using System.Text;
 
 namespace ItHelpDesk.Application.Services
 {
+    // Handles everything related to authentication and account lifecycle
     public class AuthService : IAuthService
     {
         private readonly AppDbContext _context;
         private readonly IConfiguration _configuration;
         private readonly IEmailService _emailService;
 
+       
         private const int MaxFailedAttempts = 5;
         private const int LockoutMinutes = 15;
         private const int OtpExpiryMinutes = 10;
@@ -30,7 +32,7 @@ namespace ItHelpDesk.Application.Services
             _emailService = emailService;
         }
 
-        
+
         // Registration Process
         public async Task<RegisterResponseDto> RegisterAsync(RegisterRequestDto request)
         {
@@ -78,8 +80,6 @@ namespace ItHelpDesk.Application.Services
             };
         }
 
-
-       
         //Login Process
         public async Task<LoginResponseDto> LoginAsync(LoginRequestDto request)
         {
@@ -119,8 +119,21 @@ namespace ItHelpDesk.Application.Services
                 throw new UnauthorizedAccessException("Please verify your email before logging in.");
             }
 
+            // block login until an Admin has approved the account
+            if (user.ApprovalStatus == "Pending")
+            {
+                throw new UnauthorizedAccessException("Your account is awaiting admin approval.");
+            }
+
+            if (user.ApprovalStatus == "Rejected")
+            {
+                throw new UnauthorizedAccessException("Your account request was not approved. Contact your administrator.");
+            }
+
+            // Successful login
             user.FailedLoginAttempts = 0;
             user.LockoutEnd = null;
+            user.LastLoginAt = DateTime.UtcNow;
             await _context.SaveChangesAsync();
 
             var token = GenerateJwtToken(user);
@@ -136,12 +149,10 @@ namespace ItHelpDesk.Application.Services
             };
         }
 
-
         //Verify Email Process
-        public async Task<LoginResponseDto> VerifyEmailAsync(VerifyEmailRequestDto request)
+        public async Task<string> VerifyEmailAsync(VerifyEmailRequestDto request)
         {
             var user = await _context.Users
-                .Include(u => u.Role)
                 .FirstOrDefaultAsync(u => u.Email.ToLower() == request.Email.ToLower());
 
             if (user == null)
@@ -169,19 +180,8 @@ namespace ItHelpDesk.Application.Services
             user.OtpExpiry = null;
             await _context.SaveChangesAsync();
 
-            var token = GenerateJwtToken(user);
-
-            return new LoginResponseDto
-            {
-                Token = token.TokenString,
-                UserId = user.Id,
-                FullName = user.FullName,
-                Email = user.Email,
-                RoleName = user.Role.Name,
-                TokenExpiration = token.ExpiresAt
-            };
+            return "Email verified! Your account is now waiting for admin approval. You'll be notified once approved.";
         }
-
 
         // Resend OTP Process
         public async Task ResendOtpAsync(ResendOtpRequestDto request)
@@ -212,9 +212,6 @@ namespace ItHelpDesk.Application.Services
 
             await _emailService.SendEmailAsync(user.Email, "Your new NexusHub verification code", emailBody);
         }
-
-
-
 
 
         //Forgot Password Process
@@ -249,8 +246,6 @@ namespace ItHelpDesk.Application.Services
         }
 
 
-
-
         //Reset Password Process
         public async Task ResetPasswordAsync(ResetPasswordRequestDto request)
         {
@@ -275,10 +270,9 @@ namespace ItHelpDesk.Application.Services
                 throw new InvalidOperationException("Reset code has expired. Please request a new one.");
             }
 
-            
             user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword);
 
-            // Clear the reset code
+            // Clear the resett code
             user.PasswordResetCode = null;
             user.PasswordResetCodeExpiry = null;
 
@@ -289,10 +283,6 @@ namespace ItHelpDesk.Application.Services
 
             await _context.SaveChangesAsync();
         }
-
-
-
-
 
         //Helper that generates a JWT token for the authenticated user.
         private (string TokenString, DateTime ExpiresAt) GenerateJwtToken(User user)
@@ -325,7 +315,6 @@ namespace ItHelpDesk.Application.Services
             return (tokenString, expiresAt);
         }
 
-       
 
         //Helper that generates a random 6-digit code
         private string GenerateSixDigitCode()
@@ -333,6 +322,64 @@ namespace ItHelpDesk.Application.Services
             var random = new Random();
             int code = random.Next(0, 1000000);
             return code.ToString().PadLeft(6, '0');
+        }
+
+        // Returns the logged-in user's own profile info 
+        public async Task<ProfileDto> GetMyProfileAsync(int userId)
+        {
+            var user = await _context.Users
+                .Include(u => u.Role)
+                .FirstOrDefaultAsync(u => u.Id == userId);
+
+            if (user == null)
+                throw new InvalidOperationException("User not found.");
+
+            return new ProfileDto
+            {
+                UserId = user.Id,
+                FullName = user.FullName,
+                Email = user.Email,
+                RoleName = user.Role.Name,
+                PhoneNumber = user.PhoneNumber,
+                DateOfBirth = user.DateOfBirth,
+                YearsOfExperience = user.YearsOfExperience,
+                CreatedAt = user.CreatedAt,
+                LastLoginAt = user.LastLoginAt
+            };
+        }
+
+        // Updates the logged-in user's own editable profile fields.
+        public async Task<ProfileDto> UpdateMyProfileAsync(int userId, UpdateProfileDto dto)
+        {
+            var user = await _context.Users
+                .Include(u => u.Role)
+                .FirstOrDefaultAsync(u => u.Id == userId);
+
+            if (user == null)
+                throw new InvalidOperationException("User not found.");
+
+            if (string.IsNullOrWhiteSpace(dto.FullName))
+                throw new InvalidOperationException("Full name cannot be empty.");
+
+            user.FullName = dto.FullName.Trim();
+            user.PhoneNumber = dto.PhoneNumber?.Trim();
+            user.DateOfBirth = dto.DateOfBirth;
+            user.YearsOfExperience = dto.YearsOfExperience;
+
+            await _context.SaveChangesAsync();
+
+            return new ProfileDto
+            {
+                UserId = user.Id,
+                FullName = user.FullName,
+                Email = user.Email,
+                RoleName = user.Role.Name,
+                PhoneNumber = user.PhoneNumber,
+                DateOfBirth = user.DateOfBirth,
+                YearsOfExperience = user.YearsOfExperience,
+                CreatedAt = user.CreatedAt,
+                LastLoginAt = user.LastLoginAt
+            };
         }
     }
 }

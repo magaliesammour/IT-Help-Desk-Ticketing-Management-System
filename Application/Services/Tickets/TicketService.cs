@@ -1,30 +1,45 @@
-﻿using Microsoft.EntityFrameworkCore;
-using ItHelpDesk.Application.DTOs.Tickets;
+﻿using ItHelpDesk.Application.DTOs.Tickets;
+using ItHelpDesk.Application.Interfaces;
+using ItHelpDesk.Application.Interfaces.Email;
 using ItHelpDesk.Application.Interfaces.Tickets;
 using ItHelpDesk.Application.Permissions;
 using ItHelpDesk.Domain.Entities.Tickets;
 using ItHelpDesk.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
 
 namespace ItHelpDesk.Application.Services.Tickets
 {
+    // The core of the whole app
     public class TicketService : ITicketService
     {
-        private readonly AppDbContext _context;
-
+       
         private const int Employee = 1;
         private const int ItAgent = 2;
         private const int Manager = 3;
         private const int Admin = 4;
 
-        public TicketService(AppDbContext context)
+        private readonly AppDbContext _context;
+        private readonly IAuditLogService _auditLogService;
+        private readonly IEmailService _emailService;
+
+        public TicketService(AppDbContext context, IAuditLogService auditLogService, IEmailService emailService)
         {
             _context = context;
+            _auditLogService = auditLogService;
+            _emailService = emailService;
+        }
+
+        // Small helper used by every method
+        private static int? GetEffectiveAssignedUserId(TicketUser? assignment)
+        {
+            if (assignment == null || assignment.UserId == 0) return null;
+            return assignment.UserId;
         }
 
         //API 1: Create a new ticket
         public async Task<TicketDetailDto> CreateTicketAsync(CreateTicketDto dto, int currentUserId, int currentRoleId)
         {
-            // Only Employee/Admin can create — IT Agent and Manager are blocked here.
+            // Only Employee/Admin can create
             if (!TicketPermission.CanCreate(currentRoleId))
                 throw new UnauthorizedAccessException("You do not have permission to create tickets.");
 
@@ -57,6 +72,48 @@ namespace ItHelpDesk.Application.Services.Tickets
 
             await _context.SaveChangesAsync();
 
+            await _auditLogService.LogAsync(
+                action: "TicketCreated",
+                entityType: "Ticket",
+                entityId: ticket.Id,
+                ticketId: ticket.Id,
+                details: $"Ticket created: \"{ticket.TicketDescription}\"",
+                performedByUserId: currentUserId
+            );
+
+            var customer = await _context.Customers.FindAsync(ticket.CustomerId);
+            if (customer != null && !string.IsNullOrWhiteSpace(customer.CustomerEmail))
+            {
+                string emailBody = $@"
+        <div style=""font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;"">
+            <h2 style=""color: #101C7A;"">Your support ticket has been received</h2>
+            <p>Hi {customer.CustomerName},</p>
+            <p>Thank you for reaching out. Your IT support ticket has been successfully opened and our team will begin reviewing it shortly.</p>
+            <table style=""border-collapse: collapse; width: 100%; margin: 20px 0;"">
+                <tr>
+                    <td style=""padding: 8px; font-weight: bold; color: #555;"">Ticket Number:</td>
+                    <td style=""padding: 8px;"">#{ticket.Id}</td>
+                </tr>
+                <tr style=""background-color: #f5f5f5;"">
+                    <td style=""padding: 8px; font-weight: bold; color: #555;"">Description:</td>
+                    <td style=""padding: 8px;"">{ticket.TicketDescription}</td>
+                </tr>
+                <tr>
+                    <td style=""padding: 8px; font-weight: bold; color: #555;"">Status:</td>
+                    <td style=""padding: 8px; color: #00A651; font-weight: bold;"">Open</td>
+                </tr>
+            </table>
+            <p>We will keep you updated as we work on resolving this issue. If you have any additional details to share, simply reply to this email.</p>
+            <p style=""margin-top: 30px; color: #888; font-size: 13px;"">— The NexusHub Support Team</p>
+        </div>";
+
+                await _emailService.SendEmailAsync(
+                    customer.CustomerEmail,
+                    $"Ticket #{ticket.Id} Received — We're On It",
+                    emailBody
+                );
+            }
+
             return await GetTicketByIdAsync(ticket.Id, currentUserId, currentRoleId)
                 ?? throw new Exception("Failed to load newly created ticket.");
         }
@@ -66,7 +123,7 @@ namespace ItHelpDesk.Application.Services.Tickets
         {
             var query = _context.Tickets.Include(t => t.Category).AsQueryable();
 
-           
+
             var allTicketIds = await query.Select(t => t.Id).ToListAsync();
             var allAssignments = await _context.TicketUsers
                 .Where(tu => allTicketIds.Contains(tu.TicketId))
@@ -82,22 +139,30 @@ namespace ItHelpDesk.Application.Services.Tickets
             }
             else if (currentRoleId == ItAgent)
             {
-                // IT Agent: unassigned (new) tickets OR assigned to them
+                // IT Agent: unassigned (new) tickets, tickets assigned to them,
+                // and any ticket that's Closed 
+                var closedTicketIds = await _context.TicketStatuses
+                    .Where(ts => ts.Status.StatusDescription == "Closed")
+                    .Select(ts => ts.TicketId)
+                    .Distinct()
+                    .ToListAsync();
+
                 var visibleIds = latestAssignment
                     .Where(kv => kv.Value == currentUserId)
                     .Select(kv => kv.Key)
                     .ToHashSet();
 
                 var unassignedIds = allTicketIds
-                    .Where(id => !latestAssignment.ContainsKey(id))
-                    .ToHashSet();
+                 .Where(id => !latestAssignment.ContainsKey(id) || latestAssignment[id] == 0)
+                 .ToHashSet();
 
                 visibleIds.UnionWith(unassignedIds);
+                visibleIds.UnionWith(closedTicketIds);
                 query = query.Where(t => visibleIds.Contains(t.Id));
             }
-            // Manager and Admin: no restriction: They can see everything.
 
-            // Date preset handling: overrides DateFrom/DateTo unless "Custom"
+
+            // Manager and Admin: no restriction: They can see everything.
             var now = DateTime.UtcNow;
             switch (filter.DatePreset)
             {
@@ -116,7 +181,7 @@ namespace ItHelpDesk.Application.Services.Tickets
                     if (filter.DateTo.HasValue)
                         query = query.Where(t => t.TicketDate <= filter.DateTo.Value);
                     break;
-                    
+
             }
 
             if (filter.CategoryId.HasValue)
@@ -208,6 +273,8 @@ namespace ItHelpDesk.Application.Services.Tickets
             //  Closed tickets are visible to everyone
             // Otherwise: Employee must own it; IT Agent must be
             //   unassigned-or-assigned-to-them; Manager/Admin see all.
+            var effectiveAssignedUserId = GetEffectiveAssignedUserId(currentAssignment);
+
             if (!isClosed)
             {
                 if (currentRoleId == Employee && ticket.UserId != currentUserId)
@@ -215,8 +282,8 @@ namespace ItHelpDesk.Application.Services.Tickets
 
                 if (currentRoleId == ItAgent)
                 {
-                    bool isUnassigned = currentAssignment == null;
-                    bool isMine = currentAssignment?.UserId == currentUserId;
+                    bool isUnassigned = effectiveAssignedUserId == null;
+                    bool isMine = effectiveAssignedUserId == currentUserId;
                     if (!isUnassigned && !isMine)
                         return null;
                 }
@@ -228,12 +295,24 @@ namespace ItHelpDesk.Application.Services.Tickets
                 .OrderByDescending(tp => tp.Date)
                 .ToListAsync();
 
-            var comments = await _context.TicketComments
-                .Where(c => c.TicketId == ticketId)
+            var commentsQuery = _context.TicketComments
+       .Where(c => c.TicketId == ticketId)
+       .AsQueryable();
+
+            // Employees never see internal  notes
+            if (currentRoleId == Employee)
+            {
+                commentsQuery = commentsQuery.Where(c => !c.IsInternal);
+            }
+
+            var comments = await commentsQuery
                 .OrderBy(c => c.TicketCommentDate)
                 .ToListAsync();
 
-            
+            var commenterIds = comments.Select(c => c.UserId).Distinct().ToList();
+            var commenters = await _context.Users
+                .Where(u => commenterIds.Contains(u.Id))
+                .ToDictionaryAsync(u => u.Id, u => u.FullName);
 
             var currentPriority = priorityHistory.FirstOrDefault(); // newest-first list
 
@@ -248,7 +327,7 @@ namespace ItHelpDesk.Application.Services.Tickets
                 CustomerName = ticket.Customer?.CustomerName ?? "",
                 CurrentStatusDescription = statusDesc,
                 CurrentPriorityDescription = currentPriority?.Priority?.PriorityDescription ?? "Unknown",
-                AssignedUserId = currentAssignment?.UserId,
+                AssignedUserId = effectiveAssignedUserId,
                 StatusHistory = statusHistory.Select(s => new StatusHistoryItemDto
                 {
                     StatusDescription = s.Status?.StatusDescription ?? "",
@@ -256,10 +335,13 @@ namespace ItHelpDesk.Application.Services.Tickets
                 }).ToList(),
                 Comments = comments.Select(c => new CommentDto
                 {
+                    Id = c.Id,
                     TicketCommentText = c.TicketCommentText,
-                    TicketCommentDate = c.TicketCommentDate
+                    TicketCommentDate = c.TicketCommentDate,
+                    CommenterName = commenters.TryGetValue(c.UserId, out var name) ? name : "Unknown",
+                    IsInternal = c.IsInternal,
+                    ParentCommentId = c.ParentCommentId
                 }).ToList(),
-
                 //flag to indicate if the ticket is editable based on the current user's role and the ticket's status
                 IsEditable = TicketPermission.CanEdit(currentRoleId, currentUserId, ticket, statusDesc)
             };
@@ -279,7 +361,6 @@ namespace ItHelpDesk.Application.Services.Tickets
 
             var statusDesc = currentStatus?.Status?.StatusDescription ?? "";
 
-            // This is the actual enforcement of "Open = editable
             if (!TicketPermission.CanEdit(currentRoleId, currentUserId, ticket, statusDesc))
                 return false;
 
@@ -292,15 +373,23 @@ namespace ItHelpDesk.Application.Services.Tickets
         }
 
         //change Status of the ticket if the user has permission to change it
-        public async Task<bool> ChangeStatusAsync(int ticketId, ChangeStatusDto dto, int currentRoleId)
+        public async Task<bool> ChangeStatusAsync(int ticketId, ChangeStatusDto dto, int currentUserId, int currentRoleId)
         {
             if (!TicketPermission.CanChangeStatus(currentRoleId))
                 return false;
 
-            var exists = await _context.Tickets.AnyAsync(t => t.Id == ticketId);
-            if (!exists) return false;
+            var ticket = await _context.Tickets.FindAsync(ticketId);
+            if (ticket == null) return false;
 
-            //how long did it take to resolve calculable later
+            var oldStatus = await _context.TicketStatuses
+                .Where(ts => ts.TicketId == ticketId)
+                .Include(ts => ts.Status)
+                .OrderByDescending(ts => ts.Date)
+                .FirstOrDefaultAsync();
+
+            var newStatus = await _context.Statuses.FindAsync(dto.StatusId);
+
+            //how long did it take to resolve calculable
             _context.TicketStatuses.Add(new TicketStatus
             {
                 TicketId = ticketId,
@@ -309,17 +398,35 @@ namespace ItHelpDesk.Application.Services.Tickets
             });
 
             await _context.SaveChangesAsync();
+
+            await _auditLogService.LogAsync(
+                action: "StatusChanged",
+                entityType: "Ticket",
+                entityId: ticketId,
+                ticketId: ticketId,
+                details: $"Status changed from \"{oldStatus?.Status?.StatusDescription ?? "none"}\" to \"{newStatus?.StatusDescription ?? "unknown"}\"",
+                performedByUserId: currentUserId
+            );
+
             return true;
         }
 
         //Change Priority of the ticket
-        public async Task<bool> ChangePriorityAsync(int ticketId, ChangePriorityDto dto, int currentRoleId)
+        public async Task<bool> ChangePriorityAsync(int ticketId, ChangePriorityDto dto, int currentUserId, int currentRoleId)
         {
             if (!TicketPermission.CanChangePriority(currentRoleId))
                 return false;
 
             var exists = await _context.Tickets.AnyAsync(t => t.Id == ticketId);
             if (!exists) return false;
+
+            var oldPriority = await _context.TicketPriorities
+                .Where(tp => tp.TicketId == ticketId)
+                .Include(tp => tp.Priority)
+                .OrderByDescending(tp => tp.Date)
+                .FirstOrDefaultAsync();
+
+            var newPriority = await _context.Priorities.FindAsync(dto.PriorityId);
 
             _context.TicketPriorities.Add(new TicketPriority
             {
@@ -329,11 +436,20 @@ namespace ItHelpDesk.Application.Services.Tickets
             });
 
             await _context.SaveChangesAsync();
+
+            await _auditLogService.LogAsync(
+                action: "PriorityChanged",
+                entityType: "Ticket",
+                entityId: ticketId,
+                ticketId: ticketId,
+                details: $"Priority changed from \"{oldPriority?.Priority?.PriorityDescription ?? "none"}\" to \"{newPriority?.PriorityDescription ?? "unknown"}\"",
+                performedByUserId: currentUserId
+            );
+
             return true;
         }
 
-        // Assign a ticket — Manager/Admin can assign to anyone;
-        // IT Agent can only "take" an unassigned ticket for themselves.
+        // Assign a ticket: Manager/Admin can assign to anyone
         public async Task<bool> AssignTicketAsync(int ticketId, AssignTicketDto dto, int currentUserId, int currentRoleId)
         {
             var currentAssignment = await _context.TicketUsers
@@ -341,7 +457,7 @@ namespace ItHelpDesk.Application.Services.Tickets
                 .OrderByDescending(tu => tu.Date)
                 .FirstOrDefaultAsync();
 
-            int? currentAssignedUserId = currentAssignment?.UserId;
+            int? currentAssignedUserId = GetEffectiveAssignedUserId(currentAssignment);
 
             bool allowed = TicketPermission.CanAssignToAnyone(currentRoleId)
                 || (TicketPermission.CanSelfAssign(currentRoleId, currentAssignedUserId) && dto.UserId == currentUserId);
@@ -351,6 +467,8 @@ namespace ItHelpDesk.Application.Services.Tickets
             var exists = await _context.Tickets.AnyAsync(t => t.Id == ticketId);
             if (!exists) return false;
 
+            var assignedUser = await _context.Users.FindAsync(dto.UserId);
+
             _context.TicketUsers.Add(new TicketUser
             {
                 TicketId = ticketId,
@@ -359,11 +477,58 @@ namespace ItHelpDesk.Application.Services.Tickets
             });
 
             await _context.SaveChangesAsync();
+
+            await _auditLogService.LogAsync(
+                action: "TicketAssigned",
+                entityType: "Ticket",
+                entityId: ticketId,
+                ticketId: ticketId,
+                details: $"Assigned to {assignedUser?.FullName ?? "unknown user"}",
+                performedByUserId: currentUserId
+            );
+
             return true;
         }
 
-        //Delete a ticket
-        public async Task<bool> DeleteTicketAsync(int ticketId, int currentRoleId)
+        // Lets an IT Agent undo taking a ticket: releases it back to unassigned.
+        public async Task<bool> UnassignTicketAsync(int ticketId, int currentUserId, int currentRoleId)
+        {
+            if (currentRoleId != ItAgent) return false;
+
+            var currentAssignment = await _context.TicketUsers
+                .Where(tu => tu.TicketId == ticketId)
+                .OrderByDescending(tu => tu.Date)
+                .FirstOrDefaultAsync();
+
+            var effectiveAssignedUserId = GetEffectiveAssignedUserId(currentAssignment);
+            if (effectiveAssignedUserId != currentUserId) return false;
+
+            var exists = await _context.Tickets.AnyAsync(t => t.Id == ticketId);
+            if (!exists) return false;
+
+            _context.TicketUsers.Add(new TicketUser
+            {
+                TicketId = ticketId,
+                UserId = 0,
+                Date = DateTime.UtcNow
+            });
+
+            await _context.SaveChangesAsync();
+
+            await _auditLogService.LogAsync(
+                action: "TicketUnassigned",
+                entityType: "Ticket",
+                entityId: ticketId,
+                ticketId: ticketId,
+                details: "Agent released the ticket (undo take)",
+                performedByUserId: currentUserId
+            );
+
+            return true;
+        }
+
+        //Delete a ticket.
+        public async Task<bool> DeleteTicketAsync(int ticketId, int currentUserId, int currentRoleId)
         {
             if (!TicketPermission.CanDelete(currentRoleId))
                 return false;
@@ -371,10 +536,423 @@ namespace ItHelpDesk.Application.Services.Tickets
             var ticket = await _context.Tickets.FindAsync(ticketId);
             if (ticket == null) return false;
 
+            var description = ticket.TicketDescription;
+
+            await _auditLogService.LogAsync(
+                action: "TicketDeleted",
+                entityType: "Ticket",
+                entityId: ticketId,
+                ticketId: null,
+                details: $"Ticket deleted: \"{description}\"",
+                performedByUserId: currentUserId
+            );
+
             // Cascade delete
             _context.Tickets.Remove(ticket);
             await _context.SaveChangesAsync();
             return true;
+        }
+
+        // Builds the stats + recent-tickets list shown on the Employee dashboard
+        public async Task<EmployeeDashboardDto> GetEmployeeDashboardAsync(int currentUserId)
+        {
+            var myTickets = await _context.Tickets
+                .Where(t => t.UserId == currentUserId)
+                .Include(t => t.Category)
+                .OrderByDescending(t => t.TicketDate)
+                .ToListAsync();
+
+            var ticketIds = myTickets.Select(t => t.Id).ToList();
+
+            var allStatuses = await _context.TicketStatuses
+                .Where(ts => ticketIds.Contains(ts.TicketId))
+                .Include(ts => ts.Status)
+                .ToListAsync();
+
+            var statusLookup = allStatuses
+                .GroupBy(ts => ts.TicketId)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.Date).First());
+
+            var allPriorities = await _context.TicketPriorities
+                .Where(tp => ticketIds.Contains(tp.TicketId))
+                .Include(tp => tp.Priority)
+                .ToListAsync();
+
+            var priorityLookup = allPriorities
+                .GroupBy(tp => tp.TicketId)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.Date).First());
+
+            int openCount = 0, inProgressCount = 0, resolvedCount = 0, closedCount = 0;
+            var recentList = new List<TicketListItemDto>();
+
+            foreach (var ticket in myTickets)
+            {
+                statusLookup.TryGetValue(ticket.Id, out var status);
+                var statusDesc = status?.Status?.StatusDescription ?? "Unknown";
+
+                switch (statusDesc)
+                {
+                    case "Open": openCount++; break;
+                    case "In Progress": inProgressCount++; break;
+                    case "Resolved": resolvedCount++; break;
+                    case "Closed": closedCount++; break;
+                }
+
+                if (recentList.Count < 5)
+                {
+                    priorityLookup.TryGetValue(ticket.Id, out var priority);
+
+                    recentList.Add(new TicketListItemDto
+                    {
+                        Id = ticket.Id,
+                        TicketDescription = ticket.TicketDescription,
+                        TicketDate = ticket.TicketDate,
+                        CategoryDescription = ticket.Category?.CategoryDescription ?? "",
+                        CurrentStatusDescription = statusDesc,
+                        CurrentPriorityDescription = priority?.Priority?.PriorityDescription ?? "Unknown"
+                    });
+                }
+            }
+
+            return new EmployeeDashboardDto
+            {
+                TotalTicketsCreated = myTickets.Count,
+                OpenTickets = openCount,
+                InProgressTickets = inProgressCount,
+                ResolvedTickets = resolvedCount,
+                ClosedTickets = closedCount,
+                RecentTickets = recentList
+            };
+        }
+
+        // Builds the IT Agent dashboard
+        public async Task<ItAgentDashboardDto> GetItAgentDashboardAsync(int currentUserId)
+        {
+            // Find every ticket ever assigned to this agent 
+            var allAssignments = await _context.TicketUsers.ToListAsync();
+            var latestAssignment = allAssignments
+                .GroupBy(tu => tu.TicketId)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.Date).First().UserId);
+
+            var myTicketIds = latestAssignment
+                .Where(kv => kv.Value == currentUserId)
+                .Select(kv => kv.Key)
+                .ToList();
+
+            var myTickets = await _context.Tickets
+                .Where(t => myTicketIds.Contains(t.Id))
+                .Include(t => t.Category)
+                .OrderByDescending(t => t.TicketDate)
+                .ToListAsync();
+
+            var allStatuses = await _context.TicketStatuses
+                .Where(ts => myTicketIds.Contains(ts.TicketId))
+                .Include(ts => ts.Status)
+                .ToListAsync();
+
+            var statusLookup = allStatuses
+                .GroupBy(ts => ts.TicketId)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.Date).First());
+
+            var allPriorities = await _context.TicketPriorities
+                .Where(tp => myTicketIds.Contains(tp.TicketId))
+                .Include(tp => tp.Priority)
+                .ToListAsync();
+
+            var priorityLookup = allPriorities
+                .GroupBy(tp => tp.TicketId)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.Date).First());
+
+            int openCount = 0, inProgressCount = 0, closedCount = 0;
+            var assignedList = new List<TicketListItemDto>();
+            var closedList = new List<TicketListItemDto>();
+
+            foreach (var ticket in myTickets)
+            {
+                statusLookup.TryGetValue(ticket.Id, out var status);
+                var statusDesc = status?.Status?.StatusDescription ?? "Unknown";
+                priorityLookup.TryGetValue(ticket.Id, out var priority);
+
+                var dto = new TicketListItemDto
+                {
+                    Id = ticket.Id,
+                    TicketDescription = ticket.TicketDescription,
+                    TicketDate = ticket.TicketDate,
+                    CategoryDescription = ticket.Category?.CategoryDescription ?? "",
+                    CurrentStatusDescription = statusDesc,
+                    CurrentPriorityDescription = priority?.Priority?.PriorityDescription ?? "Unknown"
+                };
+
+                switch (statusDesc)
+                {
+                    case "Open":
+                        openCount++;
+                        if (assignedList.Count < 5) assignedList.Add(dto);
+                        break;
+                    case "In Progress":
+                        inProgressCount++;
+                        if (assignedList.Count < 5) assignedList.Add(dto);
+                        break;
+                    case "Closed":
+                        closedCount++;
+                        if (closedList.Count < 5) closedList.Add(dto);
+                        break;
+                }
+            }
+
+            return new ItAgentDashboardDto
+            {
+                TotalAssigned = myTickets.Count,
+                OpenCount = openCount,
+                InProgressCount = inProgressCount,
+                ClosedCount = closedCount,
+                AssignedTickets = assignedList,
+                RecentlyClosed = closedList
+            };
+        }
+
+        // Builds the Manager dashboard
+        public async Task<ManagerDashboardDto> GetManagerDashboardAsync()
+        {
+            var allTickets = await _context.Tickets.ToListAsync();
+            var ticketIds = allTickets.Select(t => t.Id).ToList();
+
+            var allStatuses = await _context.TicketStatuses
+                .Where(ts => ticketIds.Contains(ts.TicketId))
+                .Include(ts => ts.Status)
+                .ToListAsync();
+
+            var statusLookup = allStatuses
+                .GroupBy(ts => ts.TicketId)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.Date).First());
+
+            int openCount = 0, inProgressCount = 0, resolvedCount = 0, closedCount = 0;
+
+            foreach (var ticket in allTickets)
+            {
+                statusLookup.TryGetValue(ticket.Id, out var status);
+                var statusDesc = status?.Status?.StatusDescription ?? "Unknown";
+
+                switch (statusDesc)
+                {
+                    case "Open": openCount++; break;
+                    case "In Progress": inProgressCount++; break;
+                    case "Resolved": resolvedCount++; break;
+                    case "Closed": closedCount++; break;
+                }
+            }
+
+            // Agent workload: for each IT Agent, count tickets currently assigned to them
+            // that are still active (not Closed)
+            var allAssignments = await _context.TicketUsers.ToListAsync();
+            var latestAssignment = allAssignments
+                .GroupBy(tu => tu.TicketId)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.Date).First().UserId);
+
+            var itAgents = await _context.Users
+                .Where(u => u.RoleId == 2) // IT Agent
+                .ToListAsync();
+
+            var workload = new List<AgentWorkloadDto>();
+
+            foreach (var agent in itAgents)
+            {
+                int count = 0;
+                foreach (var kv in latestAssignment)
+                {
+                    if (kv.Value != agent.Id) continue;
+
+                    statusLookup.TryGetValue(kv.Key, out var status);
+                    var statusDesc = status?.Status?.StatusDescription ?? "";
+                    if (statusDesc != "Closed") count++;
+                }
+
+                workload.Add(new AgentWorkloadDto
+                {
+                    UserId = agent.Id,
+                    FullName = agent.FullName,
+                    AssignedCount = count
+                });
+            }
+
+            return new ManagerDashboardDto
+            {
+                TotalTickets = allTickets.Count,
+                OpenCount = openCount,
+                InProgressCount = inProgressCount,
+                ResolvedCount = resolvedCount,
+                ClosedCount = closedCount,
+                AgentWorkload = workload.OrderByDescending(w => w.AssignedCount).ToList()
+            };
+        }
+
+        // Adds a comment (or a threaded reply, via ParentCommentId)
+        public async Task<bool> AddCommentAsync(int ticketId, AddCommentDto dto, int currentUserId, int currentRoleId)
+        {
+            var exists = await _context.Tickets.AnyAsync(t => t.Id == ticketId);
+            if (!exists) return false;
+
+            if (string.IsNullOrWhiteSpace(dto.TicketCommentText))
+                return false;
+
+            // Only staff (IT Agent, Manager, Admin) can post internal notes.
+            // Employees can never mark a comment internal, even if they try.
+            bool isInternal = dto.IsInternal && currentRoleId != Employee;
+
+            _context.TicketComments.Add(new TicketComment
+            {
+                TicketId = ticketId,
+                TicketCommentText = dto.TicketCommentText.Trim(),
+                TicketCommentDate = DateTime.UtcNow,
+                UserId = currentUserId,
+                IsInternal = isInternal,
+                ParentCommentId = dto.ParentCommentId
+            });
+
+            await _context.SaveChangesAsync();
+
+            await _auditLogService.LogAsync(
+                action: isInternal ? "InternalNoteAdded" : "CommentAdded",
+                entityType: "Ticket",
+                entityId: ticketId,
+                ticketId: ticketId,
+                details: isInternal ? "Internal note added" : "Comment added",
+                performedByUserId: currentUserId
+            );
+
+            return true;
+        }
+
+        // Builds the Agent Work Time + History Timeline data shown in the
+        // History popup (Manager/Admin only)
+        public async Task<TicketHistoryDto?> GetTicketHistoryAsync(int ticketId, int currentUserId, int currentRoleId)
+        {
+            // Only Manager/Admin can view ticket history
+            if (currentRoleId != Manager && currentRoleId != Admin)
+                return null;
+
+            var ticket = await _context.Tickets.FindAsync(ticketId);
+            if (ticket == null) return null;
+
+            var statusHistory = await _context.TicketStatuses
+                .Where(ts => ts.TicketId == ticketId)
+                .Include(ts => ts.Status)
+                .OrderBy(ts => ts.Date)
+                .ToListAsync();
+
+            var assignments = await _context.TicketUsers
+                .Where(tu => tu.TicketId == ticketId)
+                .OrderBy(tu => tu.Date)
+                .ToListAsync();
+
+            // Audit logs tell us who made each status/assignment change
+            var auditLogs = await _context.AuditLogs
+                .Where(a => a.TicketId == ticketId && (a.Action == "StatusChanged" || a.Action == "TicketAssigned"))
+                .OrderBy(a => a.CreatedAt)
+                .ToListAsync();
+
+            var statusChangeLogs = auditLogs.Where(a => a.Action == "StatusChanged").OrderBy(a => a.CreatedAt).ToList();
+            var assignLogs = auditLogs.Where(a => a.Action == "TicketAssigned").OrderBy(a => a.CreatedAt).ToList();
+
+            var userIds = assignments.Select(a => a.UserId).Distinct().ToList();
+            var users = await _context.Users
+                .Where(u => userIds.Contains(u.Id))
+                .ToDictionaryAsync(u => u.Id, u => u);
+
+            //End point for work-time calculation
+            var currentStatus = statusHistory.LastOrDefault();
+            var statusDesc = currentStatus?.Status?.StatusDescription ?? "";
+            bool isFinished = statusDesc == "Resolved" || statusDesc == "Closed";
+            DateTime endPoint = isFinished ? currentStatus!.Date : DateTime.UtcNow;
+
+            // Agent Work Time: sum how long each agent held the ticket
+            var workTimeByAgent = new Dictionary<int, TimeSpan>();
+
+            for (int i = 0; i < assignments.Count; i++)
+            {
+                var segmentStart = assignments[i].Date;
+                var segmentEnd = (i + 1 < assignments.Count) ? assignments[i + 1].Date : endPoint;
+
+                if (segmentEnd < segmentStart) continue;
+
+                var duration = segmentEnd - segmentStart;
+                var agentId = assignments[i].UserId;
+
+                if (workTimeByAgent.ContainsKey(agentId))
+                    workTimeByAgent[agentId] += duration;
+                else
+                    workTimeByAgent[agentId] = duration;
+            }
+
+            var agentWorkTimes = workTimeByAgent.Select(kv => new AgentWorkTimeDto
+            {
+                UserId = kv.Key,
+                FullName = users.TryGetValue(kv.Key, out var u) ? u.FullName : $"User #{kv.Key}",
+                WorkTimeFormatted = FormatDuration(kv.Value)
+            }).ToList();
+
+            var totalWorkTime = workTimeByAgent.Values.Aggregate(TimeSpan.Zero, (sum, ts) => sum + ts);
+
+            //Timeline: status changes + assignment changes, merged chronologically
+            var timeline = new List<TicketHistoryEventDto>();
+
+            for (int i = 1; i < statusHistory.Count; i++)
+            {
+                string? changedBy = null;
+                if (i - 1 < statusChangeLogs.Count)
+                {
+                    var performer = await _context.Users.FindAsync(statusChangeLogs[i - 1].PerformedByUserId);
+                    changedBy = performer?.FullName;
+                }
+
+                timeline.Add(new TicketHistoryEventDto
+                {
+                    EventType = "StatusChanged",
+                    FromValue = statusHistory[i - 1].Status?.StatusDescription ?? "",
+                    ToValue = statusHistory[i].Status?.StatusDescription ?? "",
+                    ChangedByName = changedBy,
+                    Date = statusHistory[i].Date
+                });
+            }
+
+            for (int i = 1; i < assignments.Count; i++)
+            {
+                string? changedBy = null;
+                if (i < assignLogs.Count)
+                {
+                    var performer = await _context.Users.FindAsync(assignLogs[i].PerformedByUserId);
+                    changedBy = performer?.FullName;
+                }
+
+                timeline.Add(new TicketHistoryEventDto
+                {
+                    EventType = "AssignedAgentChanged",
+                    FromValue = users.TryGetValue(assignments[i - 1].UserId, out var fromUser) ? fromUser.FullName : $"User #{assignments[i - 1].UserId}",
+                    ToValue = users.TryGetValue(assignments[i].UserId, out var toUser) ? toUser.FullName : $"User #{assignments[i].UserId}",
+                    ChangedByName = changedBy,
+                    Date = assignments[i].Date
+                });
+            }
+
+            timeline = timeline.OrderBy(e => e.Date).ToList();
+
+            return new TicketHistoryDto
+            {
+                TicketId = ticketId,
+                CreatedDate = ticket.TicketDate,
+                CurrentStatusDescription = statusDesc,
+                TotalWorkTimeFormatted = FormatDuration(totalWorkTime),
+                AgentWorkTimes = agentWorkTimes,
+                Timeline = timeline
+            };
+        }
+
+        // Formats a TimeSpan into a short human-readable string 
+        private static string FormatDuration(TimeSpan span)
+        {
+            if (span.TotalHours >= 1)
+                return $"{(int)span.TotalHours}h {span.Minutes}m";
+            return $"{(int)span.TotalMinutes}m";
         }
     }
 }

@@ -6,10 +6,12 @@ namespace ItHelpDesk.Application.Interfaces
     {
         Task<RegisterResponseDto> RegisterAsync(RegisterRequestDto request);
         Task<LoginResponseDto> LoginAsync(LoginRequestDto request);
-        Task<LoginResponseDto> VerifyEmailAsync(VerifyEmailRequestDto request);
+        Task<string> VerifyEmailAsync(VerifyEmailRequestDto request);
         Task ResendOtpAsync(ResendOtpRequestDto request);
         Task ForgotPasswordAsync(ForgotPasswordRequestDto request);
         Task ResetPasswordAsync(ResetPasswordRequestDto request);
+        Task<ProfileDto> GetMyProfileAsync(int userId);
+        Task<ProfileDto> UpdateMyProfileAsync(int userId, UpdateProfileDto dto);
 
     }
 }

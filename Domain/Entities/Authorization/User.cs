@@ -17,6 +17,15 @@
         public DateTime? OtpExpiry { get; set; }
         public string? PasswordResetCode { get; set; }
         public DateTime? PasswordResetCodeExpiry { get; set; }
+        // Approval workflow
+        public string ApprovalStatus { get; set; } = "Pending"; 
+        public int? ApprovedByUserId { get; set; }
+        public DateTime? ApprovedAt { get; set; }
+
+        public string? PhoneNumber { get; set; }
+        public DateTime? DateOfBirth { get; set; }
+        public int? YearsOfExperience { get; set; }
+        public DateTime? LastLoginAt { get; set; }
 
 
     }

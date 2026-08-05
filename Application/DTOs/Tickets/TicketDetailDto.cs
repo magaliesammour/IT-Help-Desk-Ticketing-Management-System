@@ -28,7 +28,11 @@
 
     public class CommentDto
     {
+        public int Id { get; set; }
         public string TicketCommentText { get; set; } = string.Empty;
         public DateTime TicketCommentDate { get; set; }
+        public string CommenterName { get; set; } = string.Empty;
+        public bool IsInternal { get; set; }
+        public int? ParentCommentId { get; set; }
     }
 }
