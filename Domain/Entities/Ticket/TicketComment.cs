@@ -10,5 +10,7 @@
         public int UserId { get; set; }
         public bool IsInternal { get; set; }
         public int? ParentCommentId { get; set; }
+
+        public ICollection<TicketAttachment> Attachments { get; set; } = new List<TicketAttachment>();
     }
 }

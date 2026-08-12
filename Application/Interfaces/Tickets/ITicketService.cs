@@ -26,5 +26,6 @@ namespace ItHelpDesk.Application.Interfaces.Tickets
         Task<bool> AddCommentAsync(int ticketId, AddCommentDto dto, int currentUserId, int currentRoleId);
         Task<TicketHistoryDto?> GetTicketHistoryAsync(int ticketId, int currentUserId, int currentRoleId);
         Task<bool> UnassignTicketAsync(int ticketId, int currentUserId, int currentRoleId);
+        Task<AdminDashboardDto> GetAdminDashboardAsync();
     }
 }

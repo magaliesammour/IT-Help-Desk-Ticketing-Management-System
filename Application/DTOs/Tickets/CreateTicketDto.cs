@@ -6,6 +6,7 @@
         public int CategoryId { get; set; }
         public int CustomerId { get; set; }
         public int PriorityId { get; set; }   // initial priority, set at creation
-        // StatusId is not included: every new ticket is automatically assigned.
+        
+        public int? TeamId { get; set; }
     }
 }

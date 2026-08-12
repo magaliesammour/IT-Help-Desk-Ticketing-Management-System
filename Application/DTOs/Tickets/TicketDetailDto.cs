@@ -18,6 +18,14 @@
         public List<StatusHistoryItemDto> StatusHistory { get; set; } = new();
         public List<CommentDto> Comments { get; set; } = new();
         public bool IsEditable { get; set; }
+        public DateTime SlaDeadline { get; set; }
+        public string SlaStatus { get; set; } = "Safe";
+        public int? TeamId { get; set; }
+        public string? TeamName { get; set; }
+        public int? CurrentWorkerId { get; set; }
+        public string? CurrentWorkerName { get; set; }
+        public string TeamWorkStatus { get; set; } = "NotStarted";
+
     }
 
     public class StatusHistoryItemDto

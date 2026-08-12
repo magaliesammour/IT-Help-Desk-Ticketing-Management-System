@@ -238,6 +238,36 @@ namespace ItHelpDesk.Migrations
                     b.ToTable("Categories");
                 });
 
+            modelBuilder.Entity("ItHelpDesk.Domain.Entities.Tickets.ChatMessage", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("MessageText")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<int>("SenderUserId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("SentAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("TicketId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SenderUserId");
+
+                    b.HasIndex("TicketId");
+
+                    b.ToTable("ChatMessages");
+                });
+
             modelBuilder.Entity("ItHelpDesk.Domain.Entities.Tickets.Customer", b =>
                 {
                     b.Property<int>("Id")
@@ -266,7 +296,7 @@ namespace ItHelpDesk.Migrations
                     b.ToTable("Customers");
                 });
 
-            modelBuilder.Entity("ItHelpDesk.Domain.Entities.Tickets.FileEntity", b =>
+            modelBuilder.Entity("ItHelpDesk.Domain.Entities.Tickets.Notification", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
@@ -274,20 +304,38 @@ namespace ItHelpDesk.Migrations
 
                     MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
 
-                    b.Property<string>("FileName")
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("EventType")
                         .IsRequired()
                         .HasColumnType("longtext");
 
-                    b.Property<string>("StoragePath")
+                    b.Property<bool>("IsRead")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("Message")
                         .IsRequired()
                         .HasColumnType("longtext");
 
-                    b.Property<long>("TicketAttachmentFileSize")
-                        .HasColumnType("bigint");
+                    b.Property<int>("TicketId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("TriggeredByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
 
                     b.HasKey("Id");
 
-                    b.ToTable("Files");
+                    b.HasIndex("TicketId");
+
+                    b.HasIndex("TriggeredByUserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("Notifications");
                 });
 
             modelBuilder.Entity("ItHelpDesk.Domain.Entities.Tickets.Priority", b =>
@@ -368,6 +416,50 @@ namespace ItHelpDesk.Migrations
                         });
                 });
 
+            modelBuilder.Entity("ItHelpDesk.Domain.Entities.Tickets.Team", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Teams");
+                });
+
+            modelBuilder.Entity("ItHelpDesk.Domain.Entities.Tickets.TeamMember", b =>
+                {
+                    b.Property<int>("TeamId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsLeader")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<DateTime>("JoinedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("TeamId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("TeamMembers");
+                });
+
             modelBuilder.Entity("ItHelpDesk.Domain.Entities.Tickets.Ticket", b =>
                 {
                     b.Property<int>("Id")
@@ -382,8 +474,21 @@ namespace ItHelpDesk.Migrations
                     b.Property<int>("CategoryId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("CurrentWorkerId")
+                        .HasColumnType("int");
+
                     b.Property<int>("CustomerId")
                         .HasColumnType("int");
+
+                    b.Property<DateTime?>("SlaBreachNotifiedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int?>("TeamId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("TeamWorkStatus")
+                        .IsRequired()
+                        .HasColumnType("longtext");
 
                     b.Property<DateTime>("TicketDate")
                         .HasColumnType("datetime(6)");
@@ -399,7 +504,11 @@ namespace ItHelpDesk.Migrations
 
                     b.HasIndex("CategoryId");
 
+                    b.HasIndex("CurrentWorkerId");
+
                     b.HasIndex("CustomerId");
+
+                    b.HasIndex("TeamId");
 
                     b.ToTable("Tickets");
                 });
@@ -412,35 +521,42 @@ namespace ItHelpDesk.Migrations
 
                     MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
 
-                    b.Property<DateTime>("TicketAttachmentDate")
-                        .HasColumnType("datetime(6)");
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<long>("FileSizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("StoragePath")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<int?>("TicketCommentId")
+                        .HasColumnType("int");
 
                     b.Property<int>("TicketId")
                         .HasColumnType("int");
 
+                    b.Property<DateTime>("UploadedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("UploadedByUserId")
+                        .HasColumnType("int");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("TicketCommentId");
 
                     b.HasIndex("TicketId");
 
+                    b.HasIndex("UploadedByUserId");
+
                     b.ToTable("TicketAttachments");
-                });
-
-            modelBuilder.Entity("ItHelpDesk.Domain.Entities.Tickets.TicketAttachmentFile", b =>
-                {
-                    b.Property<int>("TicketAttachmentId")
-                        .HasColumnType("int");
-
-                    b.Property<int>("FileId")
-                        .HasColumnType("int");
-
-                    b.Property<DateTime>("TicketAttachmentDate")
-                        .HasColumnType("datetime(6)");
-
-                    b.HasKey("TicketAttachmentId", "FileId");
-
-                    b.HasIndex("FileId");
-
-                    b.ToTable("TicketAttachmentFiles");
                 });
 
             modelBuilder.Entity("ItHelpDesk.Domain.Entities.Tickets.TicketComment", b =>
@@ -529,6 +645,44 @@ namespace ItHelpDesk.Migrations
                     b.ToTable("TicketUsers");
                 });
 
+            modelBuilder.Entity("ItHelpDesk.Domain.Entities.Tickets.TicketWorkLog", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int?>("HandedOffToUserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Reason")
+                        .HasColumnType("longtext");
+
+                    b.Property<int>("TicketId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HandedOffToUserId");
+
+                    b.HasIndex("TicketId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("TicketWorkLogs");
+                });
+
             modelBuilder.Entity("ItHelpDesk.Domain.Entities.Authorization.User", b =>
                 {
                     b.HasOne("ItHelpDesk.Domain.Entities.Authorization.Role", "Role")
@@ -540,6 +694,71 @@ namespace ItHelpDesk.Migrations
                     b.Navigation("Role");
                 });
 
+            modelBuilder.Entity("ItHelpDesk.Domain.Entities.Tickets.ChatMessage", b =>
+                {
+                    b.HasOne("ItHelpDesk.Domain.Entities.Authorization.User", "SenderUser")
+                        .WithMany()
+                        .HasForeignKey("SenderUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ItHelpDesk.Domain.Entities.Tickets.Ticket", "Ticket")
+                        .WithMany()
+                        .HasForeignKey("TicketId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("SenderUser");
+
+                    b.Navigation("Ticket");
+                });
+
+            modelBuilder.Entity("ItHelpDesk.Domain.Entities.Tickets.Notification", b =>
+                {
+                    b.HasOne("ItHelpDesk.Domain.Entities.Tickets.Ticket", "Ticket")
+                        .WithMany()
+                        .HasForeignKey("TicketId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ItHelpDesk.Domain.Entities.Authorization.User", "TriggeredByUser")
+                        .WithMany()
+                        .HasForeignKey("TriggeredByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ItHelpDesk.Domain.Entities.Authorization.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Ticket");
+
+                    b.Navigation("TriggeredByUser");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("ItHelpDesk.Domain.Entities.Tickets.TeamMember", b =>
+                {
+                    b.HasOne("ItHelpDesk.Domain.Entities.Tickets.Team", "Team")
+                        .WithMany("Members")
+                        .HasForeignKey("TeamId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ItHelpDesk.Domain.Entities.Authorization.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Team");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("ItHelpDesk.Domain.Entities.Tickets.Ticket", b =>
                 {
                     b.HasOne("ItHelpDesk.Domain.Entities.Tickets.Category", "Category")
@@ -548,45 +767,55 @@ namespace ItHelpDesk.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("ItHelpDesk.Domain.Entities.Authorization.User", "CurrentWorker")
+                        .WithMany()
+                        .HasForeignKey("CurrentWorkerId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("ItHelpDesk.Domain.Entities.Tickets.Customer", "Customer")
                         .WithMany()
                         .HasForeignKey("CustomerId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("ItHelpDesk.Domain.Entities.Tickets.Team", "Team")
+                        .WithMany()
+                        .HasForeignKey("TeamId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Category");
 
+                    b.Navigation("CurrentWorker");
+
                     b.Navigation("Customer");
+
+                    b.Navigation("Team");
                 });
 
             modelBuilder.Entity("ItHelpDesk.Domain.Entities.Tickets.TicketAttachment", b =>
                 {
+                    b.HasOne("ItHelpDesk.Domain.Entities.Tickets.TicketComment", "TicketComment")
+                        .WithMany("Attachments")
+                        .HasForeignKey("TicketCommentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("ItHelpDesk.Domain.Entities.Tickets.Ticket", "Ticket")
                         .WithMany("Attachments")
                         .HasForeignKey("TicketId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.Navigation("Ticket");
-                });
-
-            modelBuilder.Entity("ItHelpDesk.Domain.Entities.Tickets.TicketAttachmentFile", b =>
-                {
-                    b.HasOne("ItHelpDesk.Domain.Entities.Tickets.FileEntity", "File")
+                    b.HasOne("ItHelpDesk.Domain.Entities.Authorization.User", "UploadedByUser")
                         .WithMany()
-                        .HasForeignKey("FileId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasForeignKey("UploadedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("ItHelpDesk.Domain.Entities.Tickets.TicketAttachment", "TicketAttachment")
-                        .WithMany("Files")
-                        .HasForeignKey("TicketAttachmentId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                    b.Navigation("Ticket");
 
-                    b.Navigation("File");
+                    b.Navigation("TicketComment");
 
-                    b.Navigation("TicketAttachment");
+                    b.Navigation("UploadedByUser");
                 });
 
             modelBuilder.Entity("ItHelpDesk.Domain.Entities.Tickets.TicketComment", b =>
@@ -649,9 +878,40 @@ namespace ItHelpDesk.Migrations
                     b.Navigation("Ticket");
                 });
 
+            modelBuilder.Entity("ItHelpDesk.Domain.Entities.Tickets.TicketWorkLog", b =>
+                {
+                    b.HasOne("ItHelpDesk.Domain.Entities.Authorization.User", "HandedOffToUser")
+                        .WithMany()
+                        .HasForeignKey("HandedOffToUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ItHelpDesk.Domain.Entities.Tickets.Ticket", "Ticket")
+                        .WithMany("WorkLogs")
+                        .HasForeignKey("TicketId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ItHelpDesk.Domain.Entities.Authorization.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("HandedOffToUser");
+
+                    b.Navigation("Ticket");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("ItHelpDesk.Domain.Entities.Authorization.Role", b =>
                 {
                     b.Navigation("Users");
+                });
+
+            modelBuilder.Entity("ItHelpDesk.Domain.Entities.Tickets.Team", b =>
+                {
+                    b.Navigation("Members");
                 });
 
             modelBuilder.Entity("ItHelpDesk.Domain.Entities.Tickets.Ticket", b =>
@@ -665,11 +925,13 @@ namespace ItHelpDesk.Migrations
                     b.Navigation("PriorityHistory");
 
                     b.Navigation("StatusHistory");
+
+                    b.Navigation("WorkLogs");
                 });
 
-            modelBuilder.Entity("ItHelpDesk.Domain.Entities.Tickets.TicketAttachment", b =>
+            modelBuilder.Entity("ItHelpDesk.Domain.Entities.Tickets.TicketComment", b =>
                 {
-                    b.Navigation("Files");
+                    b.Navigation("Attachments");
                 });
 #pragma warning restore 612, 618
         }

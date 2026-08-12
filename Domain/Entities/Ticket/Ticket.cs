@@ -1,4 +1,6 @@
-﻿namespace ItHelpDesk.Domain.Entities.Tickets
+﻿using ItHelpDesk.Domain.Entities.Authorization;
+
+namespace ItHelpDesk.Domain.Entities.Tickets
 {
     public class Ticket
     {
@@ -20,5 +22,17 @@
         public ICollection<TicketComment> Comments { get; set; } = new List<TicketComment>();
         public ICollection<TicketAttachment> Attachments { get; set; } = new List<TicketAttachment>();
         public int? AssetId { get; set; }
+        public DateTime? SlaBreachNotifiedAt { get; set; }
+        // Team-based collaborative work 
+        public int? TeamId { get; set; }
+        public Team? Team { get; set; }
+
+        public int? CurrentWorkerId { get; set; }
+        public User? CurrentWorker { get; set; }
+
+        // "NotStarted", "InProgress", "Paused", "TeamCompleted"
+        public string TeamWorkStatus { get; set; } = "NotStarted";
+
+        public ICollection<TicketWorkLog> WorkLogs { get; set; } = new List<TicketWorkLog>();
     }
 }

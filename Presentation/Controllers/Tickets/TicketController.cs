@@ -192,5 +192,16 @@ namespace ItHelpDesk.Presentation.Controllers
 
             return NoContent();
         }
+
+        // get /api/Ticket/admin-dashboard
+        [HttpGet("admin-dashboard")]
+        public async Task<IActionResult> GetAdminDashboard()
+        {
+            var dashboard = await _ticketService.GetAdminDashboardAsync();
+            return Ok(dashboard);
+        }
+
+
+
     }
 }

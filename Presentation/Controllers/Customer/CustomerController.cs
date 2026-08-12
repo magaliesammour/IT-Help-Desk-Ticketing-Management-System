@@ -19,7 +19,7 @@ namespace ItHelpDesk.Presentation.Controllers
             _context = context;
         }
 
-        // get /api/Customer/search?name=...
+        // get /api/Customer/search?name=example
         [HttpGet("search")]
         public async Task<IActionResult> SearchCustomers([FromQuery] string? name)
         {

@@ -11,5 +11,9 @@
         public string CurrentPriorityDescription { get; set; } = string.Empty;
 
         public int? AssignedUserId { get; set; }
+        public DateTime SlaDeadline { get; set; }
+        public string SlaStatus { get; set; } = "Safe";
+        public int? TeamId { get; set; }
+        public string? TeamName { get; set; }
     }
 }
